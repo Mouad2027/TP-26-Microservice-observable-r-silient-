@@ -1,0 +1,114 @@
+# ===============================================
+# Docker Compose Configuration for Bookstore Microservices
+# Author: Goaichi Mouad
+# GitHub: https://github.com/Mouad2027
+# ===============================================
+
+services:
+  # MySQL Database Service
+  # Persistent data storage for book information
+  mysql:
+    image: mysql:8.4
+    container_name: mysql-bookstore
+    environment:
+      MYSQL_DATABASE: bookdb
+      MYSQL_USER: bookuser
+      MYSQL_PASSWORD: bookpass
+      MYSQL_ROOT_PASSWORD: rootpass
+    ports:
+      - "3306:3306"  # Expose MySQL port for external connections
+    volumes:
+      - mysql_data:/var/lib/mysql  # Persist database data across container restarts
+    healthcheck:
+      # Verify MySQL is ready to accept connections
+      test: [ "CMD-SHELL", "mysqladmin ping -h localhost -uroot -prootpass --silent" ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks:
+      - bookstore-network
+
+  # Pricing Service
+  # Microservice responsible for managing book pricing logic
+  pricing-service:
+    build: ./pricing-service
+    container_name: pricing-service
+    ports:
+      - "8082:8082"  # Pricing service REST API port
+    healthcheck:
+      # Monitor service health via Spring Boot Actuator endpoint
+      test: [ "CMD-SHELL", "curl -fsS http://localhost:8082/actuator/health || exit 1" ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks:
+      - bookstore-network
+
+  # Book Service - Instance 1
+  # Primary instance of the book management microservice
+  # Handles CRUD operations for book catalog
+  book-service-1:
+    build: ./book-service
+    container_name: book-service-1
+    environment:
+      SPRING_PROFILES_ACTIVE: docker  # Enable Docker-specific configuration
+    ports:
+      - "8081:8081"  # Primary book service endpoint
+    depends_on:
+      mysql:
+        condition: service_healthy  # Wait for database to be ready
+      pricing-service:
+        condition: service_healthy  # Ensure pricing service is available
+    healthcheck:
+      # Verify service availability via Spring Boot Actuator
+      test: [ "CMD-SHELL", "curl -fsS http://localhost:8081/actuator/health || exit 1" ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks:
+      - bookstore-network
+
+  # Book Service - Instance 2
+  # Secondary instance for load balancing and high availability
+  book-service-2:
+    build: ./book-service
+    container_name: book-service-2
+    environment:
+      SPRING_PROFILES_ACTIVE: docker  # Enable Docker-specific configuration
+    ports:
+      - "8083:8081"  # Mapped to external port 8083
+    depends_on:
+      mysql:
+        condition: service_healthy  # Wait for database to be ready
+      pricing-service:
+        condition: service_healthy  # Ensure pricing service is available
+    networks:
+      - bookstore-network
+
+  # Book Service - Instance 3
+  # Third instance for enhanced scalability and fault tolerance
+  book-service-3:
+    build: ./book-service
+    container_name: book-service-3
+    environment:
+      SPRING_PROFILES_ACTIVE: docker  # Enable Docker-specific configuration
+    ports:
+      - "8084:8081"  # Mapped to external port 8084
+    depends_on:
+      mysql:
+        condition: service_healthy  # Wait for database to be ready
+      pricing-service:
+        condition: service_healthy  # Ensure pricing service is available
+    networks:
+      - bookstore-network
+
+# Network Configuration
+# Bridge network for inter-service communication
+networks:
+  bookstore-network:
+    driver: bridge  # Default Docker bridge driver for container networking
+
+# Volume Configuration
+# Persistent storage for MySQL data
+volumes:
+  mysql_data:  # Named volume for database persistence
